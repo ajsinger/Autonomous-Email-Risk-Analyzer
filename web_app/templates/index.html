@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Email Risk Analyzer</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: auto; padding: 20px; padding-bottom: 50px; }
+        textarea { width: 100%; height: 200px; margin-bottom: 10px; }
+        button { padding: 10px 20px; cursor: pointer; }
+        pre { background: #f4f4f4; padding: 15px; white-space: pre-wrap; word-wrap: break-word; }
+        
+        #report-output { 
+            margin-top: 20px;
+            border: 1px solid #ccc;
+            padding: 20px;
+            border-radius: 5px;
+        }
+
+        .initial-hidden { display: none; }
+        .hidden { display: none; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; border: 1px solid #ddd; text-align: left; }
+        th { background-color: #f2f2f2; }
+        .risk-low { color: green; font-weight: bold; }
+        .risk-medium { color: orange; font-weight: bold; }
+        .risk-high { color: red; font-weight: bold; }
+
+        /* New styling for the actions section */
+        .actions-section {
+            margin-top: 20px;
+        }
+        .actions-section h4 {
+            margin-bottom: 5px;
+        }
+        .actions-section ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+        .actions-section li {
+            background: #eef;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 5px;
+        }
+        
+        /* CSS for the Bouncing Dots loading animation */
+        .bouncing-dots {
+            text-align: center;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+        }
+        .bouncing-dots span {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            background-color: #333;
+            border-radius: 50%;
+            margin: 0 5px;
+            animation: bounce 0.6s infinite alternate;
+        }
+        .bouncing-dots span:nth-child(1) {
+            background-color: green;
+        }
+        .bouncing-dots span:nth-child(2) {
+            background-color: orange;
+            animation-delay: 0.2s;
+        }
+        .bouncing-dots span:nth-child(3) {
+            background-color: red;
+            animation-delay: 0.4s;
+        }
+        @keyframes bounce {
+            from {
+                transform: translateY(0);
+            }
+            to {
+                transform: translateY(-12px);
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>Autonomous Email Risk Analyzer</h1>
+    <p>Paste a raw email below and click "Analyze" to see its risk score.</p>
+    <textarea id="emailInput" placeholder="Paste raw email text here..."></textarea>
+    
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+        <button onclick="analyzeEmail()">Analyze</button>
+        <button onclick="clearInput()">Clear</button>
+    </div>
+    
+    <div id="report-output" class="initial-hidden"></div>
+
+    <script>
+        async function analyzeEmail() {
+            const emailText = document.getElementById('emailInput').value;
+            const analyzeButton = document.querySelector('button');
+            const reportOutputDiv = document.getElementById('report-output');
+            
+            if (!emailText.trim()) {
+                reportOutputDiv.innerHTML = '<p>Please paste an email to analyze.</p>';
+                reportOutputDiv.classList.remove('initial-hidden');
+                return;
+            }
+
+            reportOutputDiv.classList.remove('initial-hidden');
+            reportOutputDiv.innerHTML = `
+                <div class="bouncing-dots">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+            `;
+            analyzeButton.disabled = true;
+            
+            try {
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: emailText })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || `Server responded with status: ${response.status}`);
+                }
+
+                // Get risk class for color-coding
+                let riskClass = 'risk-low';
+                if (data.verdict === 'medium-risk') riskClass = 'risk-medium';
+                if (data.verdict === 'high-risk') riskClass = 'risk-high';
+                
+                // Determine recommended actions based on risk
+                let actions = "";
+                let borderColor = "";
+                if (data.verdict === 'low-risk') {
+                    actions = "<li>No immediate action is required.</li>";
+                    borderColor = "green";
+                } else if (data.verdict === 'medium-risk') {
+                    actions = `
+                        <li>Exercise caution. Do not click on any links or download attachments.</li>
+                        <li>Consider forwarding this email to your IT security department.</li>
+                    `;
+                    borderColor = "orange";
+                } else if (data.verdict === 'high-risk') {
+                    actions = `
+                        <li><strong>Do not click on any links or download attachments.</strong></li>
+                        <li><strong>Do not reply to this email.</strong></li>
+                        <li><strong>Immediately forward this email to your IT security department.</strong></li>
+                    `;
+                    borderColor = "red";
+                }
+
+                // --- Generate the User-Friendly Report ---
+                let reportHtml = `
+                    <p><strong>Overall Verdict:</strong> <span class="${riskClass}">${data.verdict.toUpperCase()}</span></p>
+                    <p><strong>Risk Score:</strong> ${data.risk_score}/100</p>
+                    
+                    <p><strong>Summary of Findings:</strong></p>
+                    <p>${data.human_summary}</p>
+                    
+                    <div id="actions-section" class="actions-section">
+                        <h4>What to Do Now:</h4>
+                        <ul style="border-left: 4px solid ${borderColor};">
+                            ${actions}
+                        </ul>
+                    </div>
+                `;
+                
+                // --- Generate the Detailed Breakdown Table ---
+                let tableRows = data.subscores.map(s => `
+                    <tr>
+                        <td><strong>${s.name}</strong></td>
+                        <td>${s.score}/100</td>
+                        <td>${s.reasons[0] || 'No reason provided.'}</td>
+                    </tr>
+                `).join('');
+                
+                reportHtml += `
+                    <button id="toggle-details-btn" onclick="toggleDetails()">Show More</button>
+                    <div id="details-section" class="hidden">
+                        <h4>Detailed Breakdown:</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Agent</th>
+                                    <th>Risk Score</th>
+                                    <th>Key Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${tableRows}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+                
+                reportOutputDiv.innerHTML = reportHtml;
+                
+            } catch (error) {
+                reportOutputDiv.innerHTML = `<p style="color:red;">Error: ${error.message}</p>`;
+            } finally {
+                analyzeButton.disabled = false;
+            }
+        }
+        
+        function toggleDetails() {
+            const detailsDiv = document.getElementById('details-section');
+            const button = document.getElementById('toggle-details-btn');
+            
+            if (detailsDiv.classList.contains('hidden')) {
+                detailsDiv.classList.remove('hidden');
+                button.textContent = 'Show Less';
+            } else {
+                detailsDiv.classList.add('hidden');
+                button.textContent = 'Show More';
+            }
+        }
+
+        function clearInput() {
+            document.getElementById('emailInput').value = '';
+            const reportOutputDiv = document.getElementById('report-output');
+            if (!reportOutputDiv.classList.contains('initial-hidden')) {
+                reportOutputDiv.classList.add('initial-hidden');
+            }
+        }
+    </script>
+</body>
+</html>
